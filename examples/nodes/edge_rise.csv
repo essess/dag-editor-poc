@@ -1,0 +1,8 @@
+# graph: examples/nodes/edge_rise.json
+# dt_ms: 16
+dt_ms,in
+16,0
+16,1
+16,1
+16,0
+16,1

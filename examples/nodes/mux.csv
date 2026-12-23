@@ -1,0 +1,5 @@
+# graph: examples/nodes/mux.json
+# dt_ms: 16
+dt_ms,cond,a,b
+16,0,10,20
+16,1,10,20

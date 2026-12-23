@@ -1,0 +1,9 @@
+# graph: examples/nodes/changed.json
+# dt_ms: 50
+dt_ms,in
+50,0
+50,0
+50,2
+50,2
+50,2
+50,2

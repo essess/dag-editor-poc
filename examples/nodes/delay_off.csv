@@ -1,0 +1,9 @@
+# graph: examples/nodes/delay_off.json
+# dt_ms: 50
+dt_ms,in
+50,1
+50,0
+50,0
+50,0
+50,1
+50,0

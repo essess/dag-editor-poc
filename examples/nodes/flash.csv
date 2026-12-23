@@ -1,0 +1,9 @@
+# graph: examples/nodes/flash.json
+# dt_ms: 50
+dt_ms,enable
+50,0
+50,1
+50,1
+50,1
+50,1
+50,0

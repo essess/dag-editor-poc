@@ -1,0 +1,6 @@
+# graph: examples/nodes/add.json
+# dt_ms: 16
+dt_ms,a,b
+16,1,2
+16,10,5
+16,-3,3

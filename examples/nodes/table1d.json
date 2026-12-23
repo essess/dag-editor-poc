@@ -1,0 +1,96 @@
+{
+  "next_node_id": 4,
+  "next_port_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "Input",
+      "name": "x",
+      "pos": [
+        80,
+        120
+      ],
+      "params": {
+        "name": "x",
+        "default": 0.0
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 1,
+          "name": "out",
+          "type": "F32"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "Table_1D",
+      "name": "Table1D",
+      "pos": [
+        320,
+        120
+      ],
+      "params": {
+        "x": [
+          0.0,
+          50.0,
+          100.0
+        ],
+        "y": [
+          0.0,
+          25.0,
+          100.0
+        ]
+      },
+      "inputs": [
+        {
+          "id": 2,
+          "name": "x",
+          "type": "F32"
+        }
+      ],
+      "outputs": [
+        {
+          "id": 3,
+          "name": "out",
+          "type": "F32"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "Output",
+      "name": "out",
+      "pos": [
+        600,
+        120
+      ],
+      "params": {
+        "name": "out"
+      },
+      "inputs": [
+        {
+          "id": 4,
+          "name": "in",
+          "type": "F32"
+        }
+      ],
+      "outputs": []
+    }
+  ],
+  "links": [
+    {
+      "from_node": 1,
+      "from_port": 1,
+      "to_node": 2,
+      "to_port": 2
+    },
+    {
+      "from_node": 2,
+      "from_port": 3,
+      "to_node": 3,
+      "to_port": 4
+    }
+  ]
+}

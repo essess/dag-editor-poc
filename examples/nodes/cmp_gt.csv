@@ -1,0 +1,6 @@
+# graph: examples/nodes/cmp_gt.json
+# dt_ms: 16
+dt_ms,a,b
+16,5,3
+16,3,5
+16,5,5

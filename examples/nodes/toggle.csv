@@ -1,0 +1,9 @@
+# graph: examples/nodes/toggle.json
+# dt_ms: 16
+dt_ms,trig,set,reset
+16,0,0,0
+16,1,0,0
+16,0,0,0
+16,1,0,0
+16,0,0,0
+16,0,0,1

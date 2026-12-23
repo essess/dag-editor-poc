@@ -1,0 +1,6 @@
+# graph: examples/nodes/min.json
+# dt_ms: 16
+dt_ms,a,b
+16,1,9
+16,9,1
+16,5,5

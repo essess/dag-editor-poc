@@ -1,0 +1,14 @@
+# build outputs
+/build/
+/*.o
+/*.obj
+/*.lib
+/*.a
+
+# local logs/temp
+*.log
+/tmp/
+
+# editor/OS junk
+.DS_Store
+Thumbs.db

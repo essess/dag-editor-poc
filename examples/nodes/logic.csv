@@ -1,0 +1,7 @@
+# graph: examples/nodes/logic.json
+# dt_ms: 16
+dt_ms,a,b
+16,0,0
+16,1,0
+16,0,1
+16,1,1

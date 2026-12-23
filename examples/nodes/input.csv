@@ -1,0 +1,7 @@
+# graph: examples/nodes/input.json
+# dt_ms: 16
+dt_ms,in
+16,0
+16,1
+16,5
+16,-2

@@ -1,0 +1,6 @@
+# graph: examples/nodes/mul.json
+# dt_ms: 16
+dt_ms,a,b
+16,2,3
+16,-4,5
+16,10,0.5

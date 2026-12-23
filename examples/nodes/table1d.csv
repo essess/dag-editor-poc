@@ -1,0 +1,8 @@
+# graph: examples/nodes/table1d.json
+# dt_ms: 16
+dt_ms,x
+16,0
+16,25
+16,50
+16,75
+16,100

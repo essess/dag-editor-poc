@@ -1,0 +1,240 @@
+{
+  "next_node_id": 9,
+  "next_port_id": 14,
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "Input",
+      "name": "a",
+      "pos": [
+        80,
+        100
+      ],
+      "params": {
+        "name": "a",
+        "default": 0.0
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 1,
+          "name": "out",
+          "type": "F32"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "Input",
+      "name": "b",
+      "pos": [
+        80,
+        200
+      ],
+      "params": {
+        "name": "b",
+        "default": 0.0
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "id": 2,
+          "name": "out",
+          "type": "F32"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "And",
+      "name": "And",
+      "pos": [
+        320,
+        80
+      ],
+      "params": {},
+      "inputs": [
+        {
+          "id": 3,
+          "name": "a",
+          "type": "Bool"
+        },
+        {
+          "id": 4,
+          "name": "b",
+          "type": "Bool"
+        }
+      ],
+      "outputs": [
+        {
+          "id": 5,
+          "name": "out",
+          "type": "Bool"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "Or",
+      "name": "Or",
+      "pos": [
+        320,
+        180
+      ],
+      "params": {},
+      "inputs": [
+        {
+          "id": 6,
+          "name": "a",
+          "type": "Bool"
+        },
+        {
+          "id": 7,
+          "name": "b",
+          "type": "Bool"
+        }
+      ],
+      "outputs": [
+        {
+          "id": 8,
+          "name": "out",
+          "type": "Bool"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "Not",
+      "name": "Not",
+      "pos": [
+        320,
+        280
+      ],
+      "params": {},
+      "inputs": [
+        {
+          "id": 9,
+          "name": "in",
+          "type": "Bool"
+        }
+      ],
+      "outputs": [
+        {
+          "id": 10,
+          "name": "out",
+          "type": "Bool"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "Output",
+      "name": "and_out",
+      "pos": [
+        560,
+        80
+      ],
+      "params": {
+        "name": "and_out"
+      },
+      "inputs": [
+        {
+          "id": 11,
+          "name": "in",
+          "type": "Bool"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "id": 7,
+      "kind": "Output",
+      "name": "or_out",
+      "pos": [
+        560,
+        180
+      ],
+      "params": {
+        "name": "or_out"
+      },
+      "inputs": [
+        {
+          "id": 12,
+          "name": "in",
+          "type": "Bool"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "id": 8,
+      "kind": "Output",
+      "name": "not_a",
+      "pos": [
+        560,
+        280
+      ],
+      "params": {
+        "name": "not_a"
+      },
+      "inputs": [
+        {
+          "id": 13,
+          "name": "in",
+          "type": "Bool"
+        }
+      ],
+      "outputs": []
+    }
+  ],
+  "links": [
+    {
+      "from_node": 1,
+      "from_port": 1,
+      "to_node": 3,
+      "to_port": 3
+    },
+    {
+      "from_node": 2,
+      "from_port": 2,
+      "to_node": 3,
+      "to_port": 4
+    },
+    {
+      "from_node": 1,
+      "from_port": 1,
+      "to_node": 4,
+      "to_port": 6
+    },
+    {
+      "from_node": 2,
+      "from_port": 2,
+      "to_node": 4,
+      "to_port": 7
+    },
+    {
+      "from_node": 1,
+      "from_port": 1,
+      "to_node": 5,
+      "to_port": 9
+    },
+    {
+      "from_node": 3,
+      "from_port": 5,
+      "to_node": 6,
+      "to_port": 11
+    },
+    {
+      "from_node": 4,
+      "from_port": 8,
+      "to_node": 7,
+      "to_port": 12
+    },
+    {
+      "from_node": 5,
+      "from_port": 10,
+      "to_node": 8,
+      "to_port": 13
+    }
+  ]
+}

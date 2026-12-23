@@ -1,0 +1,6 @@
+# graph: examples/nodes/clamp.json
+# dt_ms: 16
+dt_ms,in
+16,-5
+16,5
+16,15

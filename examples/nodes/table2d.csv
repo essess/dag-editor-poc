@@ -1,0 +1,8 @@
+# graph: examples/nodes/table2d.json
+# dt_ms: 16
+dt_ms,x,y
+16,0,0
+16,100,0
+16,0,100
+16,100,100
+16,50,50
