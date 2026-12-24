@@ -2,12 +2,12 @@
 
 ## 1. Goal
 
-Build a proof-of-concept **graphical node/flow editor + simulator** in **Odin + raylib** that lets a user compose data-processing logic as a connected graph of nodes, **step through execution and observe per-node state**, then **"cook" that graph down into a compact, deterministic bytecode blob** that can be executed by a small VM.
+Build a proof-of-concept **graphical node/flow editor + simulator** in **Odin + raylib** that lets a user compose data-processing logic as a connected graph of nodes, **step through execution and observe per-node state**, then **compile** that graph down into a compact, deterministic bytecode blob** that can be executed by a small VM.
 
 The editor is inspired by the **"Project Tree"** concept in Ecumaster EMU PRO (see `doc/EMU_PRO_Software_Guide.pdf`, §5.6, pp. 41–69), but expressed as an explicit visual DAG instead of an ordered list.
 
 **Architecture split (intentional):**
-- **Odin + raylib app** = editor, simulator, graph IR, cooker, reference evaluator. Batteries-included, fast to iterate.
+- **Odin + raylib app** = editor, simulator, graph IR, compiler, reference evaluator. Batteries-included, fast to iterate.
 - **C VM library** = its own isolated domain (`vm.h`/`vm.c`/`bytecode.h`). Pure C, no raylib, no allocator required — reusable on embedded (RP2350/Pico SDK). Odin wraps/calls it via FFI. This is the base for future embedded development; keep it clean and independent.
 
 This document is the implementation plan for the POC.
@@ -26,7 +26,7 @@ The EMU PRO Project Tree (§5.6) is a user-defined set of processing elements ev
 
 ### 2.2 Processing elements (the core to mimic)
 
-All processing elements are evaluated in project-tree order at a fixed rate in the EMU (500 Hz / 2 ms). **For our system this is not a fixed 500 Hz requirement**: the cooked blob runs to completion when scheduled by the host/VM; it may be scheduled periodically, on-demand, or as fast as possible in a continuous loop. The important property is: *one scheduled run executes the full pre-linearized program once, producing a consistent output set*. Dependency order is resolved at cook time (topo-sort) and baked into the blob's instruction sequence — the VM does not do graph/dependency resolution at runtime, it just runs the instruction stream in order.
+All processing elements are evaluated in project-tree order at a fixed rate in the EMU (500 Hz / 2 ms). **For our system this is not a fixed 500 Hz requirement**: the compiled blob runs to completion when scheduled by the host/VM; it may be scheduled periodically, on-demand, or as fast as possible in a continuous loop. The important property is: *one scheduled run executes the full pre-linearized program once, producing a consistent output set*. Dependency order is resolved at compile time (topo-sort) and baked into the blob's instruction sequence — the VM does not do graph/dependency resolution at runtime, it just runs the instruction stream in order.
 
 #### A. Tables / Lookup tables (§5.6.7)
 - 1D (2D table: value over one axis) and 2D (3D table: value over X/Y axes).
@@ -72,9 +72,9 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 - **Simulator:** step through graph execution node-by-node (in topo order), observe current values on every wire/port and internal state of every stateful node; run/pause/step/reset controls.
 - Graph IR with typed ports, validation, topo-sort.
 - Node set covering the core Project Tree behaviors (math, logic, compare, clamp/min/max, mux/select, hysteresis/edge, latch/toggle, delay/flash/pulse, table lookup, const/input/output).
-- Cook step: IR -> fixed-size bytecode blob + constant/state/metadata tables.
+- Compile step: IR -> fixed-size bytecode blob + constant/state/metadata tables.
 - **C VM library** (`vm.h`/`vm.c`/`bytecode.h`) that executes the blob — pure C, no heap, no raylib; embeddable on RP2350.
-- **Odin FFI wrapper** around the C VM so the editor can run cooked blobs through the real VM.
+- **Odin FFI wrapper** around the C VM so the editor can run compiled blobs through the real VM.
 - Parity: reference evaluator (Odin, per-node observable) and C VM (blob execution) produce the same results.
 - Save/load graph to disk (JSON).
 - A demo graph that exercises dynamic channels, stateful nodes, and a table lookup.
@@ -97,7 +97,7 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 |                                               |        |                           |
 |  +-----------+    +------------------------+  |  blob  |  bytecode.h  (format)     |
 |  |  Editor   | -> |      Graph IR          |--+------->|  vm.h        (API)        |
-|  | (UI only) |    | (nodes/links/params)   |  | cook   |  vm.c        (interp)     |
+|  | (UI only) |    | (nodes/links/params)   |  | compile  |  vm.c        (interp)     |
 |  +-----------+    +-----------+------------+  |        |                           |
 |       |                       |               |        |  - no raylib, no heap     |
 |       | inspect/step          | topo order    |  FFI   |  - caller-supplied buffers|
@@ -110,7 +110,7 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 |  +----------------+  +---------------------+  |
 |                           |                   |
 |                      +----+----+              |
-|                      |  Cook   | -> blob      |
+|                      | Compile | -> blob      |
 |                      +---------+              |
 +-----------------------------------------------+
 ```
@@ -119,7 +119,7 @@ Key separation:
 - **Editor** owns positions/selection only.
 - **IR** is the source of truth.
 - **Reference evaluator (Odin)** evaluates the IR directly and exposes per-node/per-port values and state — this powers the simulator/stepper.
-- **Cooker (Odin)** produces a self-contained bytecode blob.
+- **Compiler (Odin)** produces a self-contained bytecode blob.
 - **C VM** executes the blob; it knows nothing about raylib, the editor, or Odin. It is the portable/embeddable execution domain.
 - **Odin FFI wrapper** is a thin binding over the C VM API.
 
@@ -129,7 +129,7 @@ Key separation:
 
 - A program is evaluated as a **discrete eval**: read current input values -> execute the program -> write output values.
 - **Hard rule: no blocking nodes.** Nodes never wait on time, never wait on events, never block. Every eval runs to completion. Each eval depends only on inputs that are already "at the ready" when the eval is kicked off (including `dt_ms` as an explicit input). Time-based nodes (delay/flash/pulse) are pure state machines: they consume `dt_ms` + current inputs + stored state and emit outputs — no sleeping, no timers, no callbacks.
-- **Cook-time vs runtime:** the graph is validated and topo-sorted at cook time; the emitted blob is a linear instruction stream in that order. The VM/runtime does **no** graph traversal or dependency resolution — it just executes instructions sequentially to completion.
+- **Compile-time vs runtime:** the graph is validated and topo-sorted at compile time; the emitted blob is a linear instruction stream in that order. The VM/runtime does **no** graph traversal or dependency resolution — it just executes instructions sequentially to completion.
 - **Runs to completion**. No unbounded loops. Runtime is O(instruction count), deterministic.
 - **Scheduling is external**: the caller may run once, periodically at any rate, or continuously as fast as possible. `dt_ms` is supplied per eval so time-based nodes (delay/flash/pulse) are correct regardless of schedule. ("Tick" is avoided — there is no fixed clock; each eval is a scheduled run with an explicit dt.)
 - **Dynamic channels:** any node input may come from any other node's output or from a live input channel; nothing is "constant-only" unless the user wires a Constant node.
@@ -235,12 +235,12 @@ Graph :: struct {
 2. **Single driver:** an input port has exactly 0 or 1 incoming link; an output may fan out.
 3. **No combinational cycles:** topo-sort must succeed over data edges. Stateful nodes break feedback by reading previous-run state (their state is an implicit run-boundary, not a same-run back-edge).
 4. **No orphan required inputs** (warning/error): unresolved inputs use an explicit default.
-5. **Deterministic order:** topo-sort with stable tie-break (node id) so identical graphs cook to identical blobs.
-6. **Bounded resources:** node/slot/state counts known at cook time; reject graphs exceeding configured limits (mirrors §5.6.10 spirit).
+5. **Deterministic order:** topo-sort with stable tie-break (node id) so identical graphs compile to identical blobs.
+6. **Bounded resources:** node/slot/state counts known at compile time; reject graphs exceeding configured limits (mirrors §5.6.10 spirit).
 
 ---
 
-## 8. Cook / compile pipeline
+## 8. Compile pipeline
 
 1. **Validate** graph (rules above). Report errors with node/port identity.
 2. **Normalize/lower** (optional POC step): expand convenience nodes into primitives.
@@ -253,7 +253,7 @@ Graph :: struct {
 6. **Emit blob** (see §9): header + instruction stream + const pool + state init + I/O map + table data.
 7. **Verify**: run ref-evaluator and C VM on the same test vectors in the editor (parity check).
 
-Output of cook: `Program_Blob` (in-memory) + serializable form to file (`.dgb` binary / C header for embedding).
+Output of compile: `Program_Blob` (in-memory) + serializable form to file (`.dgb` binary / C header for embedding).
 
 ---
 
@@ -386,7 +386,7 @@ foreign dgb {
 - Drag from output port to input port to create link; drag to empty to cancel.
 - Click link to select/delete; invalid link rejected with reason.
 - Inline quick-edit for constants; table editor as simple grid popup/panel.
-- Hotkeys: delete, fit view, save/load, cook, run/pause, step.
+- Hotkeys: delete, fit view, save/load, compile, run/pause, step.
 
 ### 10.3 Simulation / stepping (key feature)
 - **Reference evaluator (Odin)** is the stepping engine: it can evaluate one node at a time in topo order, exposing intermediate port values and node state.
@@ -395,7 +395,7 @@ foreign dgb {
 - **Run mode:** tick continuously (real dt or fixed dt).
 - **Inspect state:** per node state visible (e.g. latch=1, delay_accum=120ms, last_value=..., pulse_remaining=2).
 - **Input driving:** Input nodes controlled by sliders/toggles in inspector.
-- **C VM check:** "Run in C VM" cooks + ticks the C VM and compares outputs to reference evaluator (parity indicator).
+- **C VM check:** "Run in C VM" compiles + evals the C VM and compares outputs to reference evaluator (parity indicator).
 
 ### 10.4 Scenario ingest (CSV) — testability
 A simple, hand-editable CSV format for driving simulated sensor/input values and watching execution per row.
@@ -461,8 +461,8 @@ dag-editor-poc/
     nodes/kinds.odin       # node kinds, params, port signatures
     sim/eval.odin          # reference evaluator (per-node stepping/inspect)
     sim/state.odin         # runtime state containers
-    cook/cook.odin         # IR -> bytecode blob
-    cook/emit.odin         # blob encoding (matches bytecode.h)
+    compile/compile.odin         # IR -> bytecode blob
+    compile/emit.odin         # blob encoding (matches bytecode.h)
     vmwrap/vmwrap.odin     # Odin FFI bindings to C VM
     editor/ui.odin         # canvas, panels, input handling
     editor/draw.odin       # node/wire rendering
@@ -552,10 +552,10 @@ Notes:
 - **All stateful nodes are non-blocking state machines** (consume `dt_ms` + inputs + stored state; no waits/timers/callbacks). Run-to-completion per eval.
 - Table1D (+ Table2D stretch) with linear/bilinear interp.
 - Verify state persists across evals and respects `dt_ms`; state visible in inspector.
-- Graph save/load JSON (acceptance item; needed before cook demos get complex).
+- Graph save/load JSON (acceptance item; needed before compile demos get complex).
 
-### M4 — Cook + C VM integration + profiling
-- Define `bytecode.h` contract; emit blob from Odin cooker.
+### M4 — Compile + C VM integration + profiling
+- Define `bytecode.h` contract; emit blob from Odin compiler.
 - Implement C VM interpreter (`vm.c`) against the contract (same non-blocking, run-to-completion rule).
 - Odin FFI wrapper; "run in C VM" parity check vs reference evaluator.
 - Export blob to file / C header (`const uint8_t blob[]`).
@@ -563,7 +563,7 @@ Notes:
 
 ### M5 — Embedded-ready packaging (POC exit)
 - `vm/` isolated and documented (no Odin/raylib deps).
-- Sample cooked blob header usable from a Pico/RP2350 project.
+- Sample compiled blob header usable from a Pico/RP2350 project.
 - Document integration: `dgb_vm_init + dgb_vm_set_input + dgb_vm_eval + dgb_vm_get_output`.
 - (Optional) actual RP2350 build if toolchain present.
 
@@ -608,7 +608,7 @@ All math/logic nodes accept **dynamic channel inputs** (wired outputs of other n
 - [ ] Can **step node-by-node** and observe per-node inputs/outputs/state.
 - [ ] Can express: `(dynamic_input_A * const + dynamic_input_B) -> clamp -> hysteresis -> output` and a 1D table lookup.
 - [ ] Graph with a stateful node (toggle or delay) behaves correctly across ticks and state is inspectable.
-- [ ] "Cook" produces a bytecode blob; C VM executes it to the same result as the reference evaluator.
+- [ ] Compile produces a bytecode blob; C VM executes it to the same result as the reference evaluator.
 - [ ] Blob runs in a loop-safe, no-alloc, run-to-completion manner with externally supplied `dt`.
 - [ ] Graph saves/loads as JSON.
 - [ ] Can load a CSV scenario and step/run through rows, watching per-node execution/state update per ingested line.
@@ -618,7 +618,7 @@ All math/logic nodes accept **dynamic channel inputs** (wired outputs of other n
 
 ## 17. Tools & dependencies
 
-- **Language:** Odin (editor/sim/cooker) + C11 (VM library).
+- **Language:** Odin (editor/sim/compiler) + C11 (VM library).
 - **UI/runtime:** raylib via Odin `vendor:raylib`.
 - **Build:** single `Makefile` (`make`, `make run`, `make clean`).
 - **FFI:** Odin `foreign import` to link `libdgb_vm.a`.

@@ -1,6 +1,6 @@
 # dgb_vm (C VM)
 
-Portable, no-alloc, run-to-completion bytecode VM for cooked DAG graphs.
+Portable, no-alloc, run-to-completion bytecode VM for compiled DAG graphs.
 
 ## Files
 - `bytecode.h` — blob format + opcodes (contract)

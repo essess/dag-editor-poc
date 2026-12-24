@@ -1,4 +1,4 @@
-package cook
+package compile
 
 import "../graph"
 import "core:mem"
@@ -154,7 +154,7 @@ emit :: proc(b: ^Builder, ins: Instr) {
     append(&b.instrs, ins)
 }
 
-cook :: proc(g: ^graph.Graph) -> (Program, bool) {
+compile :: proc(g: ^graph.Graph) -> (Program, bool) {
     b := Builder{g = g}
     b.port_slot = make(map[Port_Key]u16)
     b.node_state = make(map[graph.Node_Id]u16)

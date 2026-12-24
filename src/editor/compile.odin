@@ -4,21 +4,21 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
-import "../cook"
+import "../compile"
 import "../graph"
 import "../sim"
 import "../vmwrap"
 
-cook_and_run_vm :: proc(e: ^Editor) {
-    prog, ok := cook.cook(&e.g)
+compile_and_run_vm :: proc(e: ^Editor) {
+    prog, ok := compile.compile(&e.g)
     if !ok {
-        e.last_cook_ok = false
-        e.status = "Cook failed"
+        e.last_compile_ok = false
+        e.status = "Compile failed"
         return
     }
-    defer cook.delete_program(&prog)
+    defer compile.delete_program(&prog)
 
-    e.last_cook_ok = true
+    e.last_compile_ok = true
     e.last_blob_size = len(prog.blob)
 
     // Export artifacts
@@ -91,7 +91,7 @@ cook_and_run_vm :: proc(e: ^Editor) {
     if len(prog.blob) >= 24 {
         instr_count = int(u16(prog.blob[8]) | (u16(prog.blob[9]) << 8))
     }
-    e.status = fmt.tprintf("Cooked %dB (%d instr,%d slots,%d state) VM %.1fus %s -> build/out.dgb+.h",
+    e.status = fmt.tprintf("Compiled %dB (%d instr,%d slots,%d state) VM %.1fus %s -> build/out.dgb+.h",
         len(prog.blob), instr_count, prog.slot_count, prog.state_words, e.last_vm_eval_us, e.last_parity_msg)
 }
 

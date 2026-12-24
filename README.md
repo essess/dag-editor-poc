@@ -1,6 +1,6 @@
 # DAG Editor POC
 
-Graphical node editor + simulator (Odin/raylib) that cooks a node graph into a deterministic bytecode blob runnable by a small C VM (embeddable target: RP2350-class MCU).
+Graphical node editor + simulator (Odin/raylib) that compiles a node graph into a deterministic bytecode blob runnable by a small C VM (embeddable target: RP2350-class MCU).
 
 ![DAG Editor POC screenshot](doc/screenshot.png)
 
@@ -45,7 +45,7 @@ Default startup loads a demo graph (`clamp(in_a*2 + in_b, 0, 100)`). Use **Examp
 | Drag output port -> input port | Connect |
 | Click node / wire | Select |
 
-Top bar buttons: `Run/Pause`, `Next`, `Step`, `Reset`, `Examples`, `Open CSV`, `Open Graph`, `Save`, `Cook+VM`, `dt` adjust.
+Top bar buttons: `Run/Pause`, `Next`, `Step`, `Reset`, `Examples`, `Open CSV`, `Open Graph`, `Save`, `Compile+VM`, `dt` adjust.
 
 ## Scenarios (CSV)
 
@@ -66,24 +66,30 @@ dt_ms,in
 
 Example files: `examples/nodes/` (one graph+CSV per node kind). Quick start: open **Examples** and pick a CSV, or `cp examples/nodes/hysteresis.csv examples/demo_scenario.csv` then Load CSV.
 
-## Cook + VM
+## Compile + VM
 
-`Cook+VM` compiles the graph to a bytecode blob, runs the C VM for one eval with current inputs, compares outputs against the Odin reference evaluator, and exports:
+`Compile+VM` compiles the graph to a bytecode blob, runs the C VM for one eval with current inputs, compares outputs against the Odin reference evaluator, and exports:
 - `build/out.dgb` (blob)
 - `build/out.h` (`dgb_blob[]` C header for firmware)
 
 Status bar shows blob size, instr/slot/state counts, VM eval time, and parity result.
 
+## VM Execution (animated)
+
+![VM executes a 128-byte blob: clamp(in_a*2 + in_b, 0, 100)](doc/vm_exec.gif)
+
+Each frame shows one instruction executing: inputs set, then CONST/MUL/ADD/CLAMP/STORE_OUTPUT in topo order, slot values updating, and the final output `25`.
+
 ## Model (important)
 
 - A graph is a DAG (combinational). Stateful nodes (delay/latch/pulse/flash/etc.) carry state across evals; no combinational cycles.
 - **No blocking nodes.** Each eval runs to completion from inputs already ready (`dt_ms` supplied per eval). No waits/timers/callbacks.
-- Cook resolves topo order at compile time; the VM executes a linear instruction stream (no graph traversal at runtime).
+- Compile resolves topo order at compile time; the VM executes a linear instruction stream (no graph traversal at runtime).
 - `dt_ms` is `f32` and schedule-agnostic (manual step, periodic, or as-fast-as-possible).
 
 ## Repo Layout
 
-- `src/` — Odin app (editor/simulator/cooker/ref-eval/FFI wrapper)
+- `src/` — Odin app (editor/simulator/compiler/ref-eval/FFI wrapper)
 - `vm/` — portable C VM domain (`bytecode.h`, `vm.h`, `vm.c`), no raylib/Odin/heap
 - `examples/nodes/` — per-node example graphs + CSV scenarios
 - `doc/` — reference PDF (Ecumaster EMU PRO Project Tree, §5.6)
@@ -94,7 +100,7 @@ Status bar shows blob size, instr/slot/state counts, VM eval time, and parity re
 ```sh
 odin test src/graph
 odin test src/sim
-odin test src/cook -extra-linker-flags:"-Lbuild -ldgb_vm"
+odin test src/compile -extra-linker-flags:"-Lbuild -ldgb_vm"
 ```
 
-`src/cook` tests require the C VM lib to be built first (`make vm` or `make`).
+`src/compile` tests require the C VM lib to be built first (`make vm` or `make`).

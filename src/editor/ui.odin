@@ -69,8 +69,8 @@ draw_top_bar :: proc(e: ^Editor) {
         if graph.save_json(&e.g, "examples/demo_graph.json") { e.status = "Saved examples/demo_graph.json" } else { e.status = "Save failed" }
     }
     x += 78
-    if button(x, y, 90, 30, "Cook+VM") {
-        cook_and_run_vm(e)
+    if button(x, y, 90, 30, "Compile+VM") {
+        compile_and_run_vm(e)
     }
     x += 98
 

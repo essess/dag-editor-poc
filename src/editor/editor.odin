@@ -56,12 +56,12 @@ Editor :: struct {
     max_eval_us:  f64,
     profile_samples: u64,
 
-    // cook/vm
+    // compile/vm
     last_blob_size: int,
     last_vm_eval_us: f64,
     last_parity_ok: bool,
     last_parity_msg: string,
-    last_cook_ok: bool,
+    last_compile_ok: bool,
 
     example_index: int,
     table_row: int,

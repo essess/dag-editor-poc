@@ -1,4 +1,4 @@
-package cook
+package compile
 
 import "core:testing"
 import "../graph"
@@ -6,7 +6,7 @@ import "../sim"
 import "../vmwrap"
 
 run_parity :: proc(t: ^testing.T, g: ^graph.Graph, inputs: map[graph.Node_Id]f32, dt: f32) {
-    prog, ok := cook(g)
+    prog, ok := compile(g)
     testing.expect(t, ok)
     defer delete_program(&prog)
     cprog: vmwrap.Dgb_Program = {}
@@ -35,7 +35,7 @@ run_parity :: proc(t: ^testing.T, g: ^graph.Graph, inputs: map[graph.Node_Id]f32
 }
 
 @(test)
-test_cook_and_vm_parity :: proc(t: ^testing.T) {
+test_compile_and_vm_parity :: proc(t: ^testing.T) {
     g := graph.make_graph(); defer graph.delete_graph(&g)
     in_a := graph.add_input_node(&g, {0,0}, "in_a", 0)
     in_b := graph.add_input_node(&g, {0,0}, "in_b", 0)
@@ -69,7 +69,7 @@ test_vm_parity_stateful_sequence :: proc(t: ^testing.T) {
     graph.connect(&g, in_id, in_n.outputs[0].id, h_id, h_n.inputs[0].id)
     graph.connect(&g, h_id, h_n.outputs[0].id, out_id, out_n.inputs[0].id)
 
-    prog, ok := cook(&g); testing.expect(t, ok); defer delete_program(&prog)
+    prog, ok := compile(&g); testing.expect(t, ok); defer delete_program(&prog)
     cprog: vmwrap.Dgb_Program = {}; testing.expect(t, vmwrap.dgb_program_load(raw_data(prog.blob), u32(len(prog.blob)), &cprog))
     slots := make([]vmwrap.Dgb_Value, prog.slot_count); defer delete(slots)
     state_arr := make([]u32, prog.state_words); defer delete(state_arr)
@@ -99,7 +99,7 @@ test_vm_parity_delay_on :: proc(t: ^testing.T) {
     graph.connect(&g, in_id, in_n.outputs[0].id, d_id, d_n.inputs[0].id)
     graph.connect(&g, d_id, d_n.outputs[0].id, out_id, out_n.inputs[0].id)
 
-    prog, ok := cook(&g); testing.expect(t, ok); defer delete_program(&prog)
+    prog, ok := compile(&g); testing.expect(t, ok); defer delete_program(&prog)
     cprog: vmwrap.Dgb_Program = {}; testing.expect(t, vmwrap.dgb_program_load(raw_data(prog.blob), u32(len(prog.blob)), &cprog))
     slots := make([]vmwrap.Dgb_Value, prog.slot_count); defer delete(slots)
     state_arr := make([]u32, prog.state_words); defer delete(state_arr)
@@ -129,7 +129,7 @@ test_vm_parity_flash :: proc(t: ^testing.T) {
     graph.connect(&g, in_id, in_n.outputs[0].id, f_id, f_n.inputs[0].id)
     graph.connect(&g, f_id, f_n.outputs[0].id, out_id, out_n.inputs[0].id)
 
-    prog, ok := cook(&g); testing.expect(t, ok); defer delete_program(&prog)
+    prog, ok := compile(&g); testing.expect(t, ok); defer delete_program(&prog)
     cprog: vmwrap.Dgb_Program = {}; testing.expect(t, vmwrap.dgb_program_load(raw_data(prog.blob), u32(len(prog.blob)), &cprog))
     slots := make([]vmwrap.Dgb_Value, prog.slot_count); defer delete(slots)
     state_arr := make([]u32, prog.state_words); defer delete(state_arr)
@@ -159,7 +159,7 @@ test_vm_parity_pulse :: proc(t: ^testing.T) {
     graph.connect(&g, in_id, in_n.outputs[0].id, p_id, p_n.inputs[0].id)
     graph.connect(&g, p_id, p_n.outputs[0].id, out_id, out_n.inputs[0].id)
 
-    prog, ok := cook(&g); testing.expect(t, ok); defer delete_program(&prog)
+    prog, ok := compile(&g); testing.expect(t, ok); defer delete_program(&prog)
     cprog: vmwrap.Dgb_Program = {}; testing.expect(t, vmwrap.dgb_program_load(raw_data(prog.blob), u32(len(prog.blob)), &cprog))
     slots := make([]vmwrap.Dgb_Value, prog.slot_count); defer delete(slots)
     state_arr := make([]u32, prog.state_words); defer delete(state_arr)

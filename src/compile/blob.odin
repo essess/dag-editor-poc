@@ -1,4 +1,4 @@
-package cook
+package compile
 
 import "core:mem"
 import "../graph"
