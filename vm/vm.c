@@ -78,6 +78,11 @@ void dgb_vm_set_input(dgb_vm_t *vm, uint32_t input_index, dgb_value_t v) {
     vm->slots[slot] = v;
 }
 
+void dgb_vm_set_input_f(dgb_vm_t *vm, uint32_t input_index, float v) {
+    dgb_value_t dv; dv.f = v;
+    dgb_vm_set_input(vm, input_index, dv);
+}
+
 dgb_value_t dgb_vm_get_output(const dgb_vm_t *vm, uint32_t output_index) {
     dgb_value_t z; z.u = 0;
     if (!vm || !vm->program || !vm->program->header || !vm->slots) return z;
@@ -85,6 +90,10 @@ dgb_value_t dgb_vm_get_output(const dgb_vm_t *vm, uint32_t output_index) {
     uint16_t slot = vm->program->output_slots[output_index];
     if (slot >= vm->program->header->slot_count) return z;
     return vm->slots[slot];
+}
+
+float dgb_vm_get_output_f(const dgb_vm_t *vm, uint32_t output_index) {
+    return dgb_vm_get_output(vm, output_index).f;
 }
 
 static float slot_f(const dgb_vm_t *vm, uint16_t s) {
@@ -146,6 +155,7 @@ void dgb_vm_eval(dgb_vm_t *vm, float dt_ms) {
         case DGB_OP_SUB: set_f(vm, ins->dst, slot_f(vm, ins->a) - slot_f(vm, ins->b)); break;
         case DGB_OP_MUL: set_f(vm, ins->dst, slot_f(vm, ins->a) * slot_f(vm, ins->b)); break;
         case DGB_OP_DIV: { float d = slot_f(vm, ins->b); set_f(vm, ins->dst, d != 0.0f ? slot_f(vm, ins->a) / d : 0.0f); } break;
+        case DGB_OP_MOD: { float d = slot_f(vm, ins->b); set_f(vm, ins->dst, d != 0.0f ? (float)((int32_t)slot_f(vm, ins->a) % (int32_t)d) : 0.0f); } break;
         case DGB_OP_NEG: set_f(vm, ins->dst, -slot_f(vm, ins->a)); break;
         case DGB_OP_ABS: { float v = slot_f(vm, ins->a); set_f(vm, ins->dst, v < 0.0f ? -v : v); } break;
         case DGB_OP_MIN: { float a=slot_f(vm,ins->a), b=slot_f(vm,ins->b); set_f(vm,ins->dst,a<b?a:b);} break;

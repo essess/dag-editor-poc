@@ -33,7 +33,9 @@ uint32_t dgb_program_output_count(const dgb_program_t *p);
 
 void dgb_vm_init(dgb_vm_t *vm, const dgb_program_t *program, dgb_value_t *slots, uint32_t *state);
 void dgb_vm_set_input(dgb_vm_t *vm, uint32_t input_index, dgb_value_t v);
+void dgb_vm_set_input_f(dgb_vm_t *vm, uint32_t input_index, float v);
 dgb_value_t dgb_vm_get_output(const dgb_vm_t *vm, uint32_t output_index);
+float dgb_vm_get_output_f(const dgb_vm_t *vm, uint32_t output_index);
 void dgb_vm_eval(dgb_vm_t *vm, float dt_ms); /* one eval, runs to completion */
 
 uint32_t dgb_ping(void);

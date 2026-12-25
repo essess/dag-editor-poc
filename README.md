@@ -1,38 +1,60 @@
 # DAG Editor POC
 
-Graphical node editor + simulator (Odin/raylib) that compiles a node graph into a deterministic bytecode blob runnable by a small C VM (embeddable target: RP2350-class MCU).
+Graphical node editor + simulator (C3/raylib) that compiles a node graph into a deterministic bytecode blob runnable by a small C VM (embeddable target: RP2350-class MCU).
 
 ![DAG Editor POC screenshot](doc/screenshot.png)
 
 ## Usage
 
 ```sh
-make            # build C VM + editor
-make run        # build and run
+# C3 app (from project root)
+c3c build          # build (compiles C VM + C3 app)
+c3c run            # build and run
+c3c test           # run unit tests
+
 ./build/dag-editor [graph.json] [scenario.csv]
 ```
 
+Default startup loads the logic example (`examples/nodes/logic.csv`).
+
 ## Build deps (Linux)
 
-- **Odin** compiler (`odin` in PATH)
-- **C compiler** (`cc`/`clang`/`gcc`) + `make` (for the C VM static lib)
-- **raylib runtime/dev deps** (X11/OpenGL): on Debian/Ubuntu typically:
+- **C3 compiler** (`c3c` in PATH) — https://c3-lang.org/getting-started/prebuilt-binaries/
+- **C compiler** (`cc`/`clang`/`gcc`) for the VM C source
+- **raylib runtime/dev deps** (X11/OpenGL), e.g. Debian/Ubuntu:
   ```sh
   sudo apt install build-essential libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libgl1-mesa-dev
   ```
+- **raylib vendor library** is bundled in `lib/raylib6.c3l` (raylib 6.x + raygui 5.0 bindings).
 
-The editor uses `vendor:raylib` from the Odin install; the VM is plain C11 (`vm/`).
+The VM is plain C11 (`vm/`).
 
-**Windows:** prebuilt package available (`DAGEditor-POC-win64.zip`) — run `install.cmd` as admin (installs VC++ runtime if needed) or run `dag-editor.exe` directly if VC++ 2015–2022 x64 is already installed.
+## Build for Windows (cross-compile from Linux)
 
-Default startup loads a demo graph (`clamp(in_a*2 + in_b, 0, 100)`). Use **Examples** to browse node examples.
+C3 cross-compiles to Windows. The vendored raylib includes Windows libs (`lib/raylib6.c3l/windows-x64/`).
+
+One-time: c3c may download the MSVC SDK automatically on first Windows build.
+
+```sh
+mkdir -p build
+# compile the C VM as a Windows COFF object (c3c project c-sources default to host cc)
+clang -target x86_64-pc-windows-msvc -c vm/vm.c -Ivm -o build/vm_win.obj
+
+# build the Windows exe
+c3c compile --target windows-x64 -O2 --libdir lib --lib raylib6 -o build/dag-editor-win \
+  $(find src -name '*.c3') build/vm_win.obj
+```
+
+Output: `build/dag-editor-win.exe` (PE32+ x86-64). This is easier than the previous Odin+manual Windows packaging flow because C3 handles cross-compilation and the raylib Windows libs are already vendored.
+
+Note: `c3c build --target windows-x64` (project build) currently compiles `c-sources` with the host C compiler, which produces an ELF object and fails to link for Windows. Use the explicit command above until the project build is adjusted for cross-target C sources.
 
 ## Hotkeys / Controls
 
 | Input | Action |
 |---|---|
 | `R` | Run / pause continuous eval |
-| `N` | Next (one full eval; advances scenario row when a scenario is loaded) |
+| `N` | Next (advance to next scenario line / eval; completes current row if mid-step) |
 | `S` | Step one node in topo order |
 | `[` / `]` | Previous / next built-in example (`examples/nodes/*.csv`) |
 | `Ctrl+S` | Save graph to `examples/demo_graph.json` |
@@ -41,11 +63,16 @@ Default startup loads a demo graph (`clamp(in_a*2 + in_b, 0, 100)`). Use **Examp
 | `Home` | Reset camera |
 | `MMB` drag or `Space`+LMB drag | Pan |
 | Mouse wheel | Zoom |
-| `RMB` on canvas | Add-node menu |
+| `RMB` on canvas | Add-node menu (all node types) |
 | Drag output port -> input port | Connect |
 | Click node / wire | Select |
 
-Top bar buttons: `Run/Pause`, `Next`, `Step`, `Reset`, `Examples`, `Open CSV`, `Open Graph`, `Save`, `Compile+VM`, `dt` adjust.
+Top bar: `Run/Pause`, `Next`, `Step`, `Reset`, `Examples`, `Redraw`, `Open`, `Save`, `dt` adjust.
+
+- **Step** steps node-by-node and shows values filling as each node executes.
+- **Next** advances to next scenario input line (and loops back to start at end).
+- **Redraw** auto-layouts nodes.
+- Bytecode is recompiled on every graph edit/load.
 
 ## Scenarios (CSV)
 
@@ -62,23 +89,15 @@ dt_ms,in
 
 - `#` lines are directives/comments. `# graph:` auto-loads the referenced graph (path relative to CWD). `# dt_ms:` sets default dt when the column is omitted.
 - Header maps to graph input names; `dt_ms` is reserved. Missing graph inputs = load error. Extra columns are ignored.
-- **Load CSV** / **Examples** picker loads a scenario; when exhausted, playback wraps to the start (reset state) and continues.
+- **Examples** / scenario load wraps to start when exhausted.
 
-Example files: `examples/nodes/` (one graph+CSV per node kind). Quick start: open **Examples** and pick a CSV, or `cp examples/nodes/hysteresis.csv examples/demo_scenario.csv` then Load CSV.
+Example files: `examples/nodes/` (one graph+CSV per node kind).
 
-## Compile + VM
+## VM
 
-`Compile+VM` compiles the graph to a bytecode blob, runs the C VM for one eval with current inputs, compares outputs against the Odin reference evaluator, and exports:
-- `build/out.dgb` (blob)
-- `build/out.h` (`dgb_blob[]` C header for firmware)
+The C VM (`vm/`) is plain C11, no raylib/C3/heap — portable/embeddable (RP2350 target). C3 calls it directly (C ABI).
 
-Status bar shows blob size, instr/slot/state counts, VM eval time, and parity result.
-
-## VM Execution (animated)
-
-![VM executes a 128-byte blob: clamp(in_a*2 + in_b, 0, 100)](doc/vm_exec.gif)
-
-Each frame shows one instruction executing: inputs set, then CONST/MUL/ADD/CLAMP/STORE_OUTPUT in topo order, slot values updating, and the final output `25`.
+`vm/bytecode.h` defines the blob format; `vm/vm.c` executes it. The editor recompiles bytecode on edits and can export blobs via the compile path.
 
 ## Model (important)
 
@@ -89,8 +108,9 @@ Each frame shows one instruction executing: inputs set, then CONST/MUL/ADD/CLAMP
 
 ## Repo Layout
 
-- `src/` — Odin app (editor/simulator/compiler/ref-eval/FFI wrapper)
-- `vm/` — portable C VM domain (`bytecode.h`, `vm.h`, `vm.c`), no raylib/Odin/heap
+- `src/` — C3 app (editor/simulator/compiler/ref-eval)
+- `vm/` — portable C VM domain (`bytecode.h`, `vm.h`, `vm.c`), no raylib/C3/heap
+- `lib/raylib6.c3l/` — vendored raylib6 C3 bindings/libs
 - `examples/nodes/` — per-node example graphs + CSV scenarios
 - `doc/` — reference PDF (Ecumaster EMU PRO Project Tree, §5.6)
 - `plan.md` — design/implementation plan
@@ -98,9 +118,5 @@ Each frame shows one instruction executing: inputs set, then CONST/MUL/ADD/CLAMP
 ## Tests
 
 ```sh
-odin test src/graph
-odin test src/sim
-odin test src/compile -extra-linker-flags:"-Lbuild -ldgb_vm"
+c3c test
 ```
-
-`src/compile` tests require the C VM lib to be built first (`make vm` or `make`).

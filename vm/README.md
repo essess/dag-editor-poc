@@ -7,7 +7,7 @@ Portable, no-alloc, run-to-completion bytecode VM for compiled DAG graphs.
 - `vm.h` — public API
 - `vm.c` — interpreter
 
-No raylib, no Odin, no heap. Depends only on `stdint.h`/`stdbool.h`.
+No raylib, no host-app dependencies, no heap. Depends only on `stdint.h`/`stdbool.h`.
 
 ## Build (standalone)
 ```sh

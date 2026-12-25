@@ -2,13 +2,15 @@
 
 ## 1. Goal
 
-Build a proof-of-concept **graphical node/flow editor + simulator** in **Odin + raylib** that lets a user compose data-processing logic as a connected graph of nodes, **step through execution and observe per-node state**, then **compile** that graph down into a compact, deterministic bytecode blob** that can be executed by a small VM.
+Build a proof-of-concept **graphical node/flow editor + simulator** in **C3 + raylib** that lets a user compose data-processing logic as a connected graph of nodes, **step through execution and observe per-node state**, then **compile that graph down into a compact, deterministic bytecode blob** that can be executed by a small C VM.
 
 The editor is inspired by the **"Project Tree"** concept in Ecumaster EMU PRO (see `doc/EMU_PRO_Software_Guide.pdf`, §5.6, pp. 41–69), but expressed as an explicit visual DAG instead of an ordered list.
 
-**Architecture split (intentional):**
-- **Odin + raylib app** = editor, simulator, graph IR, compiler, reference evaluator. Batteries-included, fast to iterate.
-- **C VM library** = its own isolated domain (`vm.h`/`vm.c`/`bytecode.h`). Pure C, no raylib, no allocator required — reusable on embedded (RP2350/Pico SDK). Odin wraps/calls it via FFI. This is the base for future embedded development; keep it clean and independent.
+**Why C3:** The VM is already C. C3 is C-compatible (C ABI by default), so the VM drops in unchanged — no FFI boundary. C3 has raylib 6.x + raygui 5.0 (vendored) via `c3c vendor-fetch`, built-in cross-compilation (`c3c compile --target windows-x64`), JSON/CSV in stdlib, `@test` testing, `defer` cleanup, safe mode (bounds/null/div-zero checks), and slices with bounds checking. This gives us "single language + cross-compile + raylib + idiomatic stdlib" without the maturity gaps of Zig or the FFI boundary of Odin.
+
+**Architecture split:**
+- **C3 + raylib app** = editor, simulator, graph IR, compiler, reference evaluator. C3 is C-like with modern features (modules, generics, macros, error handling via `?` optionals, `defer` cleanup).
+- **C VM library** (`vm/`) — already C, pure C11, no raylib, no heap. C3 calls it directly (C ABI). This is the portable/embeddable execution domain.
 
 This document is the implementation plan for the POC.
 
@@ -67,24 +69,25 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 ## 3. Scope & non-goals (POC)
 
 ### In scope
-- **Single app (POC):** the editor and simulator are the same Odin+raylib binary — edit the graph, run/step it, and inspect state in one place.
+- **Single app (POC):** the editor and simulator are the same C3+raylib binary — edit the graph, run/step it, and inspect state in one place.
 - Visual node editor (raylib): create/move/delete/connect nodes, pan/zoom, inspect/edit params.
 - **Simulator:** step through graph execution node-by-node (in topo order), observe current values on every wire/port and internal state of every stateful node; run/pause/step/reset controls.
 - Graph IR with typed ports, validation, topo-sort.
 - Node set covering the core Project Tree behaviors (math, logic, compare, clamp/min/max, mux/select, hysteresis/edge, latch/toggle, delay/flash/pulse, table lookup, const/input/output).
 - Compile step: IR -> fixed-size bytecode blob + constant/state/metadata tables.
-- **C VM library** (`vm.h`/`vm.c`/`bytecode.h`) that executes the blob — pure C, no heap, no raylib; embeddable on RP2350.
-- **Odin FFI wrapper** around the C VM so the editor can run compiled blobs through the real VM.
-- Parity: reference evaluator (Odin, per-node observable) and C VM (blob execution) produce the same results.
-- Save/load graph to disk (JSON).
+- **C VM library** (`vm/`) — already C, pure C11, no heap/raylib; C3 calls it directly (C ABI). Portable/embeddable on RP2350.
+- **C3 FFI:** none needed — C3 is C-compatible, so the VM is called directly.
+- Parity: reference evaluator (C3, per-node observable) and C VM (blob execution) produce the same results.
+- Save/load graph to disk (JSON via `std::encoding::json`).
 - A demo graph that exercises dynamic channels, stateful nodes, and a table lookup.
+- **A single `Makefile`** that builds the C VM lib and the C3 app.
 - **Profiling display:** blob size, eval timing (avg/min/max), node/link/instr counts shown in UI.
-- **A single `Makefile`** that builds the C VM lib and the Odin app.
+- CSV scenario ingest (load rows, next/play) for repeatable test runs.
 
 ### Non-goals (POC)
 - Full EMU-pro feature parity, CAN DBC parsing, or real ECU strategies.
 - Production-grade UI/UX, undo/redo, multi-select polish (nice-to-have if cheap).
-- Generating C code (bytecode VM is the target). 
+- Generating C code (bytecode VM is the target).
 - Hard real-time scheduling on hardware (we define the blob/VM contract; the host schedules).
 
 ---
@@ -93,18 +96,18 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 
 ```
 +-----------------------------------------------+        +---------------------------+
-|   Odin + raylib app                           |        |   C VM library (own domain)|
+|   C3 + raylib app                             |        |   C VM library (own domain)|
 |                                               |        |                           |
 |  +-----------+    +------------------------+  |  blob  |  bytecode.h  (format)     |
 |  |  Editor   | -> |      Graph IR          |--+------->|  vm.h        (API)        |
-|  | (UI only) |    | (nodes/links/params)   |  | compile  |  vm.c        (interp)     |
+|  | (UI only) |    | (nodes/links/params)   |  | compile|  vm.c        (interp)     |
 |  +-----------+    +-----------+------------+  |        |                           |
 |       |                       |               |        |  - no raylib, no heap     |
-|       | inspect/step          | topo order    |  FFI   |  - caller-supplied buffers|
-|       v                       v               |<------>|  - runs to completion     |
-|  +----------------+  +---------------------+  |  call  |  - embeddable (RP2350)    |
+|       | inspect/step          | topo order    |  direct|  - caller-supplied buffers|
+|       v                       v               |  call  |  - runs to completion     |
+|  +----------------+  +---------------------+  |        |  - embeddable (RP2350)    |
 |  |   Simulator    |  |  Ref Evaluator      |  |        +---------------------------+
-|  | step/run/reset |  | (Odin, per-node     |  |
+|  | step/run/reset |  | (C3, per-node       |  |
 |  | breakpoints/   |  |  values + state,    |  |
 |  | watch values   |  |  observable)        |  |
 |  +----------------+  +---------------------+  |
@@ -118,10 +121,10 @@ Produce a `0` (false) or `1` (true) channel. Inputs are channels/constants; dela
 Key separation:
 - **Editor** owns positions/selection only.
 - **IR** is the source of truth.
-- **Reference evaluator (Odin)** evaluates the IR directly and exposes per-node/per-port values and state — this powers the simulator/stepper.
-- **Compiler (Odin)** produces a self-contained bytecode blob.
-- **C VM** executes the blob; it knows nothing about raylib, the editor, or Odin. It is the portable/embeddable execution domain.
-- **Odin FFI wrapper** is a thin binding over the C VM API.
+- **Reference evaluator (C3)** evaluates the IR directly and exposes per-node/per-port values and state — this powers the simulator/stepper.
+- **Compiler (C3)** produces a self-contained bytecode blob.
+- **C VM** executes the blob; it knows nothing about raylib, the editor, or C3. It is the portable/embeddable execution domain.
+- **No FFI boundary** — C3 is C-compatible, so the VM is called directly.
 
 ---
 
@@ -135,83 +138,40 @@ Key separation:
 - **Dynamic channels:** any node input may come from any other node's output or from a live input channel; nothing is "constant-only" unless the user wires a Constant node.
 - **State:** stateful nodes (latch, toggle, delay, pulse, flash, edge memory, previous-value) carry state **across runs** in a fixed state block. Feedback across runs is allowed; combinational cycles within a run are rejected.
 
-### 5.1 Simulator / stepping model (Odin-side)
-- **Run:** continuous ticks (each frame or fixed dt).
-- **Pause / Next eval:** advance one full eval (all nodes in topo order).
-- **Step node:** advance one node in topo order within the current tick (highlights active node, shows inputs arriving, output produced). This is why the reference evaluator is Odin-side and observable.
+### 5.1 Simulator / stepping model (C3-side)
+- **Run:** continuous evals (each frame or fixed dt).
+- **Pause / Next eval:** advance one full eval.
+- **Step node:** advance one node in topo order within the current eval (highlights active node, shows inputs arriving, output produced). This is why the reference evaluator is C3-side and observable.
 - **Inspect:** for any node show current input values, output values, and internal state (e.g. latch state, delay accumulator, pulse count, last edge).
 - **Reset:** clear all runtime/state back to defaults.
 - **Break/watch (stretch):** pause when a selected node/output changes or crosses a condition.
 
-The C VM runs whole ticks (run-to-completion) — matching embedded use. The Odin reference evaluator supports per-node stepping — matching simulator use. Parity tests ensure they agree.
+The C VM runs whole evals (run-to-completion) — matching embedded use. The C3 reference evaluator supports per-node stepping — matching simulator use. Parity tests ensure they agree.
 
 ---
 
-## 6. Data model / IR (Odin)
+## 6. Data model / IR (C3)
 
 > Names indicative; final names decided during implementation.
 
-```odin
-Value_Type :: enum u8 { Bool, I32, F32, U32 }
+```c3
+enum ValueType { BOOL, I32, F32, U32 }
 
-Value :: union { b: bool, i: i32, f: f32, u: u32 }
-
-Port_Id :: distinct u32
-Node_Id :: distinct u32
-
-Port :: struct {
-    id:   Port_Id,
-    name: string,
-    type: Value_Type,
-}
-
-Node_Kind :: enum u16 {
-    // sources / sinks
-    Const, Input, Output,
-    // math
-    Add, Sub, Mul, Div, Mod, Neg, Abs,
-    Min, Max, Clamp, Scale,
-    // compare / logic
-    Cmp_Eq, Cmp_Ne, Cmp_Lt, Cmp_Le, Cmp_Gt, Cmp_Ge,
-    And, Or, Xor, Not,
-    // select / routing
-    Mux,
-    // stateful
-    Hysteresis, Edge_Rise, Edge_Fall,
-    Delay_On, Delay_Off,
-    SR_Latch, Toggle,
-    Pulse, Flash, Changed,
-    // lookup
-    Table_1D, Table_2D,
-}
-
-Node :: struct {
-    id:      Node_Id,
-    kind:    Node_Kind,
-    name:    string,
-    pos:     [2]f32,          // editor-only
-    inputs:  [dynamic]Port,
-    outputs: [dynamic]Port,
-    params:  Node_Params,     // tagged union per kind
-}
-
-Link :: struct {
-    from_node: Node_Id,
-    from_port: Port_Id,
-    to_node:   Node_Id,
-    to_port:   Port_Id,
-}
-
-Graph :: struct {
-    nodes:   [dynamic]Node,
-    links:   [dynamic]Link,
-    inputs:  [dynamic]IO_Binding,  // external named inputs
-    outputs: [dynamic]IO_Binding,  // external named outputs
-}
+struct Port { Port_Id id; String name; ValueType type; }
+struct Node { Node_Id id; Node_Kind kind; String name; float[2] pos; Port[] inputs; Port[] outputs; Node_Params params; }
+struct Link { Node_Id from_node; Port_Id from_port; Node_Id to_node; Port_Id to_port; }
+struct Graph { Node[] nodes; Link[] links; IO_Binding[] inputs; IO_Binding[] outputs; }
 ```
 
+C3 notes:
+- Use `?` (optional/fault) for functions that can fail (e.g., `Node? find_node(Graph* g, Node_Id id)`).
+- Use `defer` for cleanup (e.g., `defer delete_graph(&g)`).
+- Slices (`[]T`) replace dynamic arrays; bounds-checked in safe mode.
+- `distinct` types become `typedef` in C3 (or just use the base type with naming convention).
+- JSON/CSV: `std::encoding::json` (marshal/unmarshal) and `std::encoding::csv` (CsvReader).
+
 ### Node params (per kind, examples)
-- `Const`: value.
+- `Const`: value (f32/i32/bool).
 - `Input/Output`: external channel name/id, type, default.
 - `Scale`: factor, offset, clamp_min/max (optional).
 - `Clamp/Min/Max`: limits (may also be wired inputs; prefer wired for dynamism).
@@ -253,7 +213,7 @@ Graph :: struct {
 6. **Emit blob** (see §9): header + instruction stream + const pool + state init + I/O map + table data.
 7. **Verify**: run ref-evaluator and C VM on the same test vectors in the editor (parity check).
 
-Output of compile: `Program_Blob` (in-memory) + serializable form to file (`.dgb` binary / C header for embedding).
+Output of compile: `Program_Blob` (in-memory) + serializable form to file (`.bb` binary / C header for embedding).
 
 ---
 
@@ -284,38 +244,17 @@ Instr[instr_count]      (fixed width)
 ```
 
 ### 9.3 Instruction format (candidate)
-64-bit fixed (simple, room for u16 indices; can pack to 32-bit later):
+12-byte fixed (room for u16 indices; can pack later):
 ```c
 typedef struct {
     uint16_t op;
     uint16_t dst;
     uint16_t a;
     uint16_t b;
-} dgb_instr_t; /* 8 bytes */
+    uint16_t c;
+    uint16_t flags;
+} dgb_instr_t; /* 12 bytes */
 ```
-
-Representative opcodes (map 1:1 to node kinds):
-- `DGB_OP_CONST dst, const_idx`
-- `DGB_OP_LOAD_INPUT dst, input_idx` / `DGB_OP_STORE_OUTPUT output_idx, src`
-- `DGB_OP_ADD SUB MUL DIV MOD NEG ABS MIN MAX` (dst, a, b)
-- `DGB_OP_SCALE dst, src, factor_const, offset_const`
-- `DGB_OP_CLAMP dst, val, lo, hi`
-- `DGB_OP_CMP_EQ/NE/LT/LE/GT/GE dst, a, b`
-- `DGB_OP_AND OR XOR NOT`
-- `DGB_OP_MUX dst, cond, a, b`
-- `DGB_OP_HYST dst, state_idx, src, params_idx`
-- `DGB_OP_EDGE_RISE/FALL dst, state_idx, src`
-- `DGB_OP_DELAY_ON/OFF dst, state_idx, src, time_const` (uses dt)
-- `DGB_OP_SR_LATCH dst, state_idx, set, reset`
-- `DGB_OP_TOGGLE dst, state_idx, trig, set, reset`
-- `DGB_OP_PULSE dst, state_idx, trig, params_idx`
-- `DGB_OP_FLASH dst, state_idx, enable, params_idx`
-- `DGB_OP_CHANGED dst, state_idx, src, params_idx`
-- `DGB_OP_TABLE1D dst, x_src, table_idx`
-- `DGB_OP_TABLE2D dst, x_src, y_src, table_idx`
-- `DGB_OP_END`
-
-(Exact encoding finalized during M3; table/state-heavy ops may use an operand pool.)
 
 ### 9.4 C VM API (the stable/embeddable surface)
 ```c
@@ -325,20 +264,31 @@ Representative opcodes (map 1:1 to node kinds):
 
 typedef union { float f; int32_t i; uint32_t u; } dgb_value_t;
 
-typedef struct dgb_program dgb_program_t; /* opaque / blob-backed */
+typedef struct dgb_program {
+    const dgb_header_t *header;
+    const dgb_instr_t *instrs;
+    const dgb_value_t *consts;
+    const uint16_t *input_slots;
+    const uint16_t *output_slots;
+    const uint32_t *state_init;
+    const dgb_table_desc_t *tables;
+    const float *table_data;
+    uint32_t table_data_count;
+} dgb_program_t;
 
 typedef struct {
     const dgb_program_t *program;
-    dgb_value_t *slots;    /* caller-provided, length = slot_count */
-    uint32_t    *state;    /* caller-provided, length = state_words, persistent */
+    dgb_value_t *slots;
+    uint32_t *state;
 } dgb_vm_t;
 
-bool dgb_program_load(const void *blob, uint32_t size, const dgb_program_t **out);
+bool dgb_program_load(const void *blob, uint32_t size, dgb_program_t *out);
 uint32_t dgb_program_slot_count(const dgb_program_t *p);
 uint32_t dgb_program_state_words(const dgb_program_t *p);
+uint32_t dgb_program_input_count(const dgb_program_t *p);
+uint32_t dgb_program_output_count(const dgb_program_t *p);
 
-void dgb_vm_init(dgb_vm_t *vm, const dgb_program_t *program,
-                 dgb_value_t *slots, uint32_t *state);
+void dgb_vm_init(dgb_vm_t *vm, const dgb_program_t *program, dgb_value_t *slots, uint32_t *state);
 void dgb_vm_set_input(dgb_vm_t *vm, uint32_t input_index, dgb_value_t v);
 dgb_value_t dgb_vm_get_output(const dgb_vm_t *vm, uint32_t output_index);
 void dgb_vm_eval(dgb_vm_t *vm, float dt_ms); /* one eval, runs to completion */
@@ -346,32 +296,15 @@ void dgb_vm_eval(dgb_vm_t *vm, float dt_ms); /* one eval, runs to completion */
 
 - **No heap.** Caller supplies slot/state buffers sized from header.
 - **RP2350 port:** compile `vm.c` with Pico SDK; store blob in flash (`const`). Call `dgb_vm_eval` from main loop or scheduler.
-- **This API is the contract** Odin binds to and firmware uses. (`eval`, not `tick`: no fixed clock implied.)
+- **This API is the contract** C3 calls directly (no FFI boundary — C3 is C-compatible).
 
-### 9.5 Odin FFI wrapper
-Thin Odin package wrapping the C API, e.g.:
-```odin
-foreign import dgb "libdgb_vm.a"  // or system lib
-
-dgb_value_t :: struct #raw_union { f: f32, i: i32, u: u32 }
-dgb_vm_t :: struct { /* mirrors C layout or handled opaquely */ }
-
-foreign dgb {
-    dgb_vm_init       :: proc(vm: ^dgb_vm_t, program: rawptr, slots: [^]dgb_value_t, state: [^]u32) ---
-    dgb_vm_set_input  :: proc(vm: ^dgb_vm_t, index: u32, v: dgb_value_t) ---
-    dgb_vm_get_output :: proc(vm: ^dgb_vm_t, index: u32) -> dgb_value_t ---
-    dgb_vm_eval       :: proc(vm: ^dgb_vm_t, dt_ms: f32) ---
-}
-```
-(Exact binding shaped to actual C header during implementation.)
-
-### 9.6 Timing semantics
+### 9.5 Timing semantics
 - `dt_ms` provided per eval. Time params stored in ms as constants.
 - Delay/Flash/Pulse accumulate elapsed time in state; they work correctly whether scheduled at 2 ms, 10 ms, or "as fast as possible" (dt reflects real elapsed time).
 
 ---
 
-## 10. Editor + simulator design (raylib / Odin)
+## 10. Editor + simulator design (raylib / C3)
 
 ### 10.1 UI layout
 - **Canvas (main):** world-space grid, pan (MMB/space-drag), zoom (wheel), render nodes + bezier wires.
@@ -379,23 +312,23 @@ foreign dgb {
 - **Palette / add menu:** right-click or sidebar to add node types by category (Source, Math, Logic, State/Time, Lookup, Output).
 - **Inspector (side panel):** edit selected node params; when selected node is stateful show live internal state.
 - **Simulator bar:** Run / Pause / Next / Step, dt control, step counter, "run C VM parity check" action.
-- **Status bar:** validation errors, node/slot counts, active node (when stepping).
+- **Status bar:** validation errors, node/slot counts, active node (when stepping), profiling.
 
 ### 10.2 Interactions
 - Add node, drag nodes, delete.
 - Drag from output port to input port to create link; drag to empty to cancel.
 - Click link to select/delete; invalid link rejected with reason.
 - Inline quick-edit for constants; table editor as simple grid popup/panel.
-- Hotkeys: delete, fit view, save/load, compile, run/pause, step.
+- Hotkeys: delete, fit view, save/load, compile, run/pause, step, example cycling.
 
 ### 10.3 Simulation / stepping (key feature)
-- **Reference evaluator (Odin)** is the stepping engine: it can evaluate one node at a time in topo order, exposing intermediate port values and node state.
-- **Step-node mode:** highlight current node, show its resolved inputs, compute, show output, advance cursor. Wraps to next tick at end.
+- **Reference evaluator (C3)** is the stepping engine: it can evaluate one node at a time in topo order, exposing intermediate port values and node state.
+- **Step-node mode:** highlight current node, show its resolved inputs, compute, show output, advance cursor. Wraps to next eval at end.
 - **Next-eval mode:** run all nodes in topo order for one eval.
-- **Run mode:** tick continuously (real dt or fixed dt).
+- **Run mode:** eval continuously (real dt or fixed dt).
 - **Inspect state:** per node state visible (e.g. latch=1, delay_accum=120ms, last_value=..., pulse_remaining=2).
 - **Input driving:** Input nodes controlled by sliders/toggles in inspector.
-- **C VM check:** "Run in C VM" compiles + evals the C VM and compares outputs to reference evaluator (parity indicator).
+- **Bytecode:** recompiled on every graph edit/load; "Compile+VM" parity/export path available in code (button removed from UI; compile is automatic).
 
 ### 10.4 Scenario ingest (CSV) — testability
 A simple, hand-editable CSV format for driving simulated sensor/input values and watching execution per row.
@@ -407,23 +340,22 @@ A simple, hand-editable CSV format for driving simulated sensor/input values and
 dt_ms,rpm,coolant_temp,throttle
 10,800,20.0,0.0
 10,1200,35.0,5.0
-10,2400,60.0,25.0
-50,2400,75.0,25.0
 ```
 
 Rules:
 - Lines starting with `#` are comments/directives; blank lines ignored.
 - `# graph: <path>` (optional) associates the scenario with a graph file (resolved relative to CSV). If absent, user loads graph manually in UI.
 - `# dt_ms: <n>` (optional) default dt when the `dt_ms` column is omitted.
-- First non-comment line is the **header**: column names map to graph external input names. `dt_ms` is a reserved column (per-row tick duration); optional if default is set.
-- Each following row = **one scheduled run/tick**. Values are parsed as f32/bool/int by input type.
-- **Ingestion validation:** on load, verify the CSV header covers **all** graph external inputs (error if any graph input is missing — no silent defaults for scenario runs). Extra CSV columns that don't map to graph inputs are allowed and are dropped/ignored (warn/info), so supersets are fine. Also validate that mapped columns correspond to actual graph inputs (no typos silently accepted as "extra" without notice).
+- First non-comment line is the **header**: column names map to graph external input names. `dt_ms` is a reserved column (per-row eval duration); optional if default is set.
+- Each following row = **one scheduled run/eval**. Values are parsed as f32/bool/int by input type.
+- **Ingestion validation:** on load, verify the CSV header covers **all** graph external inputs (error if any graph input is missing). Extra CSV columns that don't map to graph inputs are allowed and dropped/ignored (with notice).
+- **Auto-load:** if `# graph:` is present, the referenced graph is loaded before header validation (so validation runs against the correct graph).
 
 **Simulator behavior:**
 - Load CSV -> show rows as a timeline/list.
-- **Step row / Play rows / Pause / Reset**: applying a row sets inputs, then runs one tick (or allows step-node through that tick) so the user can watch node values/state update per ingested line.
+- **Next / Run / Pause / Reset**: applying a row sets inputs, then runs one eval (or allows step-node through that eval) so the user can watch node values/state update per ingested line.
 - Current row highlighted; outputs/state visible after each row.
-- Same CSV can be replayed after reset for repeatable tests.
+- When rows exhausted, wraps to start (sim reset + row 0) and continues.
 
 ### 10.5 Rendering notes
 - raylib immediate-mode drawing (`DrawRectangleRec`, `DrawLineBezier`, `DrawText`).
@@ -445,92 +377,107 @@ Notes: desktop timing is indicative only; RP2350 will differ. Keep profiling che
 ```
 dag-editor-poc/
   plan.md
-  Makefile                 # builds C VM lib + Odin app
+  Makefile                 # builds C VM lib + C3 app
   doc/EMU_PRO_Software_Guide.pdf
   vm/                      # === C VM (OWN DOMAIN, embeddable) ===
     bytecode.h             # blob format + opcodes (shared contract)
     vm.h                   # public C API
     vm.c                   # interpreter implementation
-    README.md              # (later) VM notes/build for embedded
-  src/                     # === Odin app ===
-    main.odin              # entry, window loop
-    graph/graph.odin       # IR types
-    graph/validate.odin    # validation
-    graph/topo.odin        # topological sort
-    graph/serialize.odin   # save/load JSON
-    nodes/kinds.odin       # node kinds, params, port signatures
-    sim/eval.odin          # reference evaluator (per-node stepping/inspect)
-    sim/state.odin         # runtime state containers
-    compile/compile.odin         # IR -> bytecode blob
-    compile/emit.odin         # blob encoding (matches bytecode.h)
-    vmwrap/vmwrap.odin     # Odin FFI bindings to C VM
-    editor/ui.odin         # canvas, panels, input handling
-    editor/draw.odin       # node/wire rendering
-    editor/sim_panel.odin  # step/run/inspect controls
+    README.md              # VM notes/build for embedded
+  src/                     # === C3 app ===
+    main.c3                # entry, window loop
+    graph/
+      graph.c3             # IR types
+      validate.c3          # validation
+      topo.c3              # topological sort
+      serialize.c3         # save/load JSON (std::encoding::json)
+    nodes/
+      kinds.c3             # node kinds, params, port signatures
+      eval.c3              # reference evaluator (per-node stepping/inspect)
+      state.c3             # runtime state containers
+    compile/
+      compile.c3           # IR -> bytecode blob
+      emit.c3              # blob encoding (matches bytecode.h)
+    vmwrap/
+      vmwrap.c3            # C3 bindings to C VM (direct C call, no FFI)
+    editor/
+      ui.c3                # canvas, panels, input handling
+      draw.c3              # node/wire rendering
+      sim_panel.c3         # step/run/inspect controls
+      menu.c3              # add-node menu
+      demo.c3              # seed demo graph
+      csv.c3               # scenario CSV ingest
+      picker.c3            # file picker
   examples/
     demo_graph.json
-    demo_scenario.csv      # sample input scenario (CSV ingest)
+    demo_scenario.csv
   build/                   # generated (lib + binary)
 ```
 
 Notes:
-- `vm/` is the **portable C domain**. It can be copied into an RP2350 project and built standalone. No Odin, no raylib.
-- `src/vmwrap/` is the only place Odin touches the C VM.
-- `src/sim/` is the Odin-side observable evaluator for stepping/inspection.
+- `vm/` is the **portable C domain**. It can be copied into an RP2350 project and built standalone. No C3, no raylib.
+- `src/vmwrap/` is the only place C3 touches the C VM (direct C calls, no FFI wrapper needed).
+- `src/sim/` is the C3-side observable evaluator for stepping/inspection.
 - Keep boundaries strict so `vm/` evolves independently.
 
 ---
 
 ## 12. Build (single Makefile)
 
-A single `Makefile` builds the C VM static lib then the Odin editor/sim.
+A single `Makefile` builds the C VM static lib then the C3 editor/sim.
 
 ```make
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -O2 -Ivm
-ODIN    ?= odin
+C3C     ?= c3c
 
 VM_SRC  := vm/vm.c
 VM_OBJ  := build/vm.o
 VM_LIB  := build/libdgb_vm.a
 
+APP_OUT := build/dag-editor
+C3_SRC  := $(shell find src -name '*.c3')
+
 .PHONY: all run clean vm
 
-all: build/dag-editor
+all: $(APP_OUT)
 
 vm: $(VM_LIB)
 
+build:
+	mkdir -p build
+
 $(VM_OBJ): $(VM_SRC) vm/vm.h vm/bytecode.h | build
-    $(CC) $(CFLAGS) -c $(VM_SRC) -o $(VM_OBJ)
+	$(CC) $(CFLAGS) -c $(VM_SRC) -o $(VM_OBJ)
 
 $(VM_LIB): $(VM_OBJ)
-    ar rcs $(VM_LIB) $(VM_OBJ)
+	ar rcs $(VM_LIB) $(VM_OBJ)
 
-build/dag-editor: $(VM_LIB) $(shell find src -name '*.odin')
-    $(ODIN) build src -out:build/dag-editor -extra-linker-flags:"-Lbuild -ldgb_vm"
+$(APP_OUT): $(VM_LIB) $(C3_SRC) | build
+	$(C3C) build . -o $(APP_OUT) -l build/dgb_vm
 
 run: all
-    ./build/dag-editor
+	./$(APP_OUT)
 
 clean:
-    rm -rf build
+	rm -rf build
 
-build:
-    mkdir -p build
+.PHONY: all run clean vm
 ```
 
 Notes:
 - `vm/` compiles as plain C with no external deps.
-- Odin app links `libdgb_vm.a` (FFI). Adjust `-extra-linker-flags`/collection flags to match actual binding setup during implementation.
+- C3 app links `libdgb_vm.a`. Adjust `-l` flags to match actual binding setup during implementation.
 - `make` builds everything, `make run` builds+runs, `make clean` cleans.
 - The C VM can also be built alone: `cc -std=c11 -Ivm -c vm/vm.c` (the embedded path).
+- **Cross-compilation:** `c3c compile --target windows-x64` for Windows, `c3c compile --target macos-aarch64` for macOS, etc.
 
 ---
 
 ## 13. Milestone plan
 
 ### M0 — Skeleton
-- `Makefile` builds C VM stub + Odin/raylib window.
+- `Makefile` builds C VM stub + C3/raylib window.
 - Pan/zoom empty canvas. Confirm: `make run`.
 
 ### M1 — Graph IR + reference evaluator (sim foundation)
@@ -546,25 +493,30 @@ Notes:
 - Next/Step/Run/Reset controls working in UI.
 - CSV scenario ingest (load rows, next/play) for repeatable test runs.
 - Basic profiling (ref eval last/avg/max).
+- File picker + example browser.
 
-### M3 — Stateful nodes + tables + persistence
+### M3 — Stateful nodes + tables + persistence (done)
 - Hysteresis, Edge, DelayOn/Off, SRLatch, Toggle, Pulse, Flash, Changed.
 - **All stateful nodes are non-blocking state machines** (consume `dt_ms` + inputs + stored state; no waits/timers/callbacks). Run-to-completion per eval.
 - Table1D (+ Table2D stretch) with linear/bilinear interp.
 - Verify state persists across evals and respects `dt_ms`; state visible in inspector.
-- Graph save/load JSON (acceptance item; needed before compile demos get complex).
+- Graph save/load JSON via `std::encoding::json`.
+- Scenario/graph association polish.
 
-### M4 — Compile + C VM integration + profiling
-- Define `bytecode.h` contract; emit blob from Odin compiler.
+### M4 — Compile + C VM integration + profiling (done)
+- Define `bytecode.h` contract; emit blob from C3 compiler.
 - Implement C VM interpreter (`vm.c`) against the contract (same non-blocking, run-to-completion rule).
-- Odin FFI wrapper; "run in C VM" parity check vs reference evaluator.
+- C3 calls C VM directly (no FFI wrapper needed).
+- Bytecode recompiled on every edit; VM parity check via compile path.
 - Export blob to file / C header (`const uint8_t blob[]`).
 - Profiling: blob size (bytes/sections), instr/slot/state counts, C VM eval time vs ref eval time.
 
-### M5 — Embedded-ready packaging (POC exit)
-- `vm/` isolated and documented (no Odin/raylib deps).
+### M5 — Embedded-ready packaging + examples (done)
+- `vm/` isolated and documented (no C3/raylib deps).
 - Sample compiled blob header usable from a Pico/RP2350 project.
 - Document integration: `dgb_vm_init + dgb_vm_set_input + dgb_vm_eval + dgb_vm_get_output`.
+- Per-node example graphs + CSV test data (`examples/nodes/`).
+- In-app file picker for browsing examples.
 - (Optional) actual RP2350 build if toolchain present.
 
 ---
@@ -590,38 +542,46 @@ All math/logic nodes accept **dynamic channel inputs** (wired outputs of other n
 ## 15. Risks / decisions to lock during implementation
 
 1. **Numeric model:** start with `f32` everywhere for the POC (matches "float calc" mode and keeps VM simple); keep type tags in IR so `i32/bool/u32` and fixed-point (Q16.16) can be added.
-2. **Instruction width:** 64-bit instr (`u16 op,dst,a,b`) for simplicity; pack to 32-bit once stable.
-3. **Time base:** `dt_ms` float passed per tick; state stores accumulated ms as f32/u32. Deterministic given same dt sequence.
+2. **Instruction width:** 12-byte instr (`u16 op,dst,a,b,c,flags`) for simplicity; pack to 8 bytes once stable.
+3. **Time base:** `dt_ms` float passed per eval; state stores accumulated ms as f32/u32. Deterministic given same dt sequence.
 4. **Table storage:** embed in blob as flat arrays; linear interp (1D) / bilinear (2D). Bins sorted ascending.
 5. **Cycle semantics:** combinational cycles = error. Feedback only via explicit stateful nodes (which read previous state). Safe for "run to completion".
-6. **No 500 Hz assumption baked in:** none. The VM is schedule-agnostic.
+6. **No fixed clock assumption baked in:** none. The VM is schedule-agnostic.
 7. **Channel identity:** external I/O bound by stable numeric id or name-hash in the blob; editor shows friendly names.
-8. **Two execution engines:** Odin reference evaluator (observable, per-node stepping) and C VM (blob, run-to-completion). They must agree — parity tests are required.
-9. **VM domain boundary:** `vm/` has no dependency on Odin/editor. Changes to `bytecode.h` are coordinated contract changes.
+8. **Two execution engines:** C3 reference evaluator (observable, per-node stepping) and C VM (blob, run-to-completion). They must agree — parity tests are required.
+9. **VM domain boundary:** `vm/` has no dependency on C3/editor. Changes to `bytecode.h` are coordinated contract changes.
+10. **Memory strategy:** fixed-size arrays/static limits for POC simplicity (no malloc in VM; editor may use simple arena/static buffers). Keeps embedded story clean.
+11. **C3 safety:** develop in safe mode (bounds/null/div-zero checks); release builds can use fast mode for performance. Use `defer` for cleanup, `?` for optionals.
 
 ---
 
 ## 16. Acceptance criteria for the POC
 
-- [ ] `make` builds the C VM lib and the Odin app; `make run` opens the editor.
+- [ ] `make` builds the C VM lib and the C3 app; `make run` opens the editor.
 - [ ] Can create nodes, wire them, and see live evaluated outputs.
 - [ ] Can **step node-by-node** and observe per-node inputs/outputs/state.
 - [ ] Can express: `(dynamic_input_A * const + dynamic_input_B) -> clamp -> hysteresis -> output` and a 1D table lookup.
-- [ ] Graph with a stateful node (toggle or delay) behaves correctly across ticks and state is inspectable.
+- [ ] Graph with a stateful node (toggle or delay) behaves correctly across evals and state is inspectable.
 - [ ] Compile produces a bytecode blob; C VM executes it to the same result as the reference evaluator.
 - [ ] Blob runs in a loop-safe, no-alloc, run-to-completion manner with externally supplied `dt`.
 - [ ] Graph saves/loads as JSON.
 - [ ] Can load a CSV scenario and step/run through rows, watching per-node execution/state update per ingested line.
-- [ ] `vm/` (`bytecode.h`, `vm.h`, `vm.c`) compiles standalone without Odin/raylib (embedded-reuse boundary).
+- [ ] `vm/` (`bytecode.h`, `vm.h`, `vm.c`) compiles standalone without C3/raylib (embedded-reuse boundary).
+- [ ] Blob export to `.bb` + `.h` header for firmware integration.
 
 ---
 
 ## 17. Tools & dependencies
 
-- **Language:** Odin (editor/sim/compiler) + C11 (VM library).
-- **UI/runtime:** raylib via Odin `vendor:raylib`.
-- **Build:** single `Makefile` (`make`, `make run`, `make clean`).
-- **FFI:** Odin `foreign import` to link `libdgb_vm.a`.
-- **Serialization:** JSON (`core:encoding/json`) for graph save/load; binary blob is a plain byte dump; optional C header export.
+- **Language:** C3 (editor/sim/compiler) + C11 (VM library).
+- **UI/runtime:** raylib 6.x via C3 `vendor-fetch raylib62` (includes raygui 5.0).
+- **Build:** single `Makefile` (`make`, `make run`, `make clean`) for C VM; C3 uses `project.json` + `c3c compile` / `c3c compile --target windows-x64`.
+- **Serialization:** JSON (`std::encoding::json` marshal/unmarshal) for graph save/load; binary blob is a plain byte dump; optional C header export.
+- **CSV:** `std::encoding::csv` for record parsing; directives (`# graph:`, `# dt_ms:`) pre-parsed manually.
+- **Testing:** `@test` attribute + `c3c compile-test` for unit tests.
 - **Target (later):** RP2350 via Pico SDK; compile `vm/vm.c` + blob as part of firmware.
 - **Reference doc:** `doc/EMU_PRO_Software_Guide.pdf` §5.6.
+- **C3 docs:** https://c3-lang.org/all/ and https://c3-lang.org/standard-library/docs.html (verify APIs against latest; stdlib still evolving).
+MD
+print('done')
+PY

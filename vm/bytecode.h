@@ -15,6 +15,7 @@ typedef enum {
     DGB_OP_SUB,          /* dst, a, b */
     DGB_OP_MUL,          /* dst, a, b */
     DGB_OP_DIV,          /* dst, a, b */
+    DGB_OP_MOD,          /* dst, a, b (integer mod) */
     DGB_OP_NEG,          /* dst, a */
     DGB_OP_ABS,          /* dst, a */
     DGB_OP_MIN,          /* dst, a, b */

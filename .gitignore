@@ -12,3 +12,6 @@
 # editor/OS junk
 .DS_Store
 Thumbs.db
+
+# C3 vendor libs
+/lib/
